@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { FileDown, Loader2 } from 'lucide-react';
 import { personalInfo } from '../data/portfolioData';
 import { settingsAPI } from '../services/api';
@@ -26,6 +27,20 @@ const RESUME_OPTIONS = [
   },
 ];
 
+const isInAppWebView = () => {
+  if (typeof navigator === 'undefined') return false;
+  const uaMatches =
+    /Instagram|FBAN|FBAV|FB_IAB|WhatsApp|LinkedIn|Line|Snapchat|Twitter|MicroMessenger|\bwv\b/i.test(
+      navigator.userAgent
+    );
+  const referrerMatches =
+    typeof document !== 'undefined' &&
+    /linkedin\.com|lnkd\.in|instagram\.com|facebook\.com|l\.facebook\.com|lm\.facebook\.com|t\.co/i.test(
+      document.referrer || ''
+    );
+  return uaMatches || referrerMatches;
+};
+
 const isMobileDevice = () => {
   if (typeof navigator === 'undefined') return false;
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
@@ -38,6 +53,7 @@ const isMobileDevice = () => {
 export const ResumeDownloadButtons = ({ resumes, variant = 'hero' }) => {
   const [downloadingKey, setDownloadingKey] = useState(null);
   const isHero = variant === 'hero';
+  const inApp = isInAppWebView();
   const mobile = isMobileDevice();
   const availableOptions = RESUME_OPTIONS.filter((opt) => Boolean(resumes?.[opt.key]?.url));
 
@@ -82,6 +98,20 @@ export const ResumeDownloadButtons = ({ resumes, variant = 'hero' }) => {
       <>
         {availableOptions.map((opt) => {
           const fileName = resumes?.[opt.key]?.originalName || opt.defaultFileName;
+
+          if (inApp) {
+            return (
+              <Link
+                key={opt.key}
+                to={`/resume/${opt.key}`}
+                id={`${variant}-btn-resume-${opt.key}`}
+                className={`${baseClass} ${isHero ? opt.heroClass : opt.aboutClass}`}
+              >
+                <FileDown className={`w-4 h-4 ${isHero ? opt.iconClass : 'text-white'}`} />
+                <span className="font-semibold tracking-wide">{opt.label}</span>
+              </Link>
+            );
+          }
 
           if (mobile) {
             return (

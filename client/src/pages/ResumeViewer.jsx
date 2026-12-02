@@ -245,12 +245,18 @@ export const ResumeViewer = () => {
       </header>
 
       {inApp && (inAppNotice || status === 'ready') && (
-        <div className="bg-sky-500/10 border-b border-sky-500/20 px-4 py-2.5 text-xs text-sky-200 flex items-center justify-center gap-2 text-center">
-          <Info className="w-4 h-4 text-accent-sky flex-shrink-0" />
+        <div
+          className={`border-b px-4 py-2.5 text-xs flex items-center justify-center gap-2 text-center transition-colors ${
+            inAppNotice
+              ? 'bg-amber-500/15 border-amber-500/30 text-amber-200 font-medium'
+              : 'bg-sky-500/10 border-sky-500/20 text-sky-200'
+          }`}
+        >
+          <Info className={`w-4 h-4 flex-shrink-0 ${inAppNotice ? 'text-amber-300' : 'text-accent-sky'}`} />
           <span>
             {inAppNotice
-              ? 'In-app browser blocks direct downloads. Tap top-right ⋮ → "Open in Browser" (Chrome/Safari) to save the PDF.'
-              : 'Viewing inside app browser — tap ⋮ (top right) → "Open in Browser" if you want to save the PDF to your phone.'}
+              ? 'Link copied! LinkedIn blocks direct downloads — tap top-right ⋮ → "Open in Browser" (Chrome/Safari) to download.'
+              : 'Viewing inside app browser — tap ⋮ (top right) → "Open in Browser" to download PDF.'}
           </span>
         </div>
       )}
