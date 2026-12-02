@@ -26,9 +26,11 @@ const RESUME_OPTIONS = [
   },
 ];
 
-const isInAppWebView = () => {
+const isMobileDevice = () => {
   if (typeof navigator === 'undefined') return false;
-  return /Instagram|FBAN|FBAV|WhatsApp|LinkedInApp|Line|\bwv\b/i.test(navigator.userAgent);
+  return /Android|iPhone|iPad|iPod|Mobile|Instagram|FBAN|FBAV|WhatsApp|LinkedInApp|Line|\bwv\b/i.test(
+    navigator.userAgent
+  );
 };
 
 /**
@@ -38,25 +40,19 @@ const isInAppWebView = () => {
 export const ResumeDownloadButtons = ({ resumes, variant = 'hero' }) => {
   const [downloadingKey, setDownloadingKey] = useState(null);
   const isHero = variant === 'hero';
+  const mobile = isMobileDevice();
   const availableOptions = RESUME_OPTIONS.filter((opt) => Boolean(resumes?.[opt.key]?.url));
 
   const baseClass = isHero
     ? 'px-5 py-3 rounded-xl font-medium text-sm flex items-center justify-center gap-2 transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] w-full sm:w-auto shadow-sm cursor-pointer'
     : 'px-5 py-2.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2 transition-all cursor-pointer';
 
-  const handleDownload = async (opt) => {
+  const handleDesktopDownload = async (opt) => {
     if (downloadingKey) return;
 
     const downloadUrl = settingsAPI.getResumeDownloadUrl(opt.key);
     const previewUrl = settingsAPI.getResumePreviewUrl(opt.key);
     const fileName = resumes?.[opt.key]?.originalName || opt.defaultFileName;
-
-    // In-app WebViews (WhatsApp, LinkedIn, Instagram) often ignore blob/attachment downloads; open inline PDF viewer instead
-    if (isInAppWebView()) {
-      const opened = window.open(previewUrl, '_blank', 'noopener,noreferrer');
-      if (!opened) window.location.assign(previewUrl);
-      return;
-    }
 
     try {
       setDownloadingKey(opt.key);
@@ -80,7 +76,7 @@ export const ResumeDownloadButtons = ({ resumes, variant = 'hero' }) => {
     } catch {
       const opened = window.open(previewUrl, '_blank', 'noopener,noreferrer');
       if (!opened) {
-        window.location.assign(downloadUrl);
+        window.location.assign(previewUrl);
       }
     } finally {
       setDownloadingKey(null);
@@ -91,12 +87,28 @@ export const ResumeDownloadButtons = ({ resumes, variant = 'hero' }) => {
     return (
       <>
         {availableOptions.map((opt) => {
+          if (mobile) {
+            return (
+              <a
+                key={opt.key}
+                href={settingsAPI.getResumePreviewUrl(opt.key)}
+                target="_blank"
+                rel="noopener noreferrer"
+                id={`${variant}-btn-resume-${opt.key}`}
+                className={`${baseClass} ${isHero ? opt.heroClass : opt.aboutClass}`}
+              >
+                <FileDown className={`w-4 h-4 ${isHero ? opt.iconClass : 'text-white'}`} />
+                <span className="font-semibold tracking-wide">{opt.label}</span>
+              </a>
+            );
+          }
+
           const isBusy = downloadingKey === opt.key;
           return (
             <button
               key={opt.key}
               type="button"
-              onClick={() => handleDownload(opt)}
+              onClick={() => handleDesktopDownload(opt)}
               disabled={Boolean(downloadingKey)}
               id={`${variant}-btn-resume-${opt.key}`}
               className={`${baseClass} ${isHero ? opt.heroClass : opt.aboutClass} ${isBusy ? 'opacity-80' : ''}`}
