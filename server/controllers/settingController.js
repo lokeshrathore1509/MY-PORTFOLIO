@@ -266,14 +266,16 @@ const downloadResume = async (req, res) => {
     }
 
     const downloadName = (slot.originalName || meta.defaultDownloadName).replace(/["\r\n]/g, '');
+    const safeAsciiName = downloadName.replace(/[^\x20-\x7E]/g, '_') || meta.defaultDownloadName;
     const isInline = req.query.inline === '1' || req.query.inline === 'true';
-    const disposition = `${isInline ? 'inline' : 'attachment'}; filename="${downloadName}"`;
+    const disposition = `${isInline ? 'inline' : 'attachment'}; filename="${safeAsciiName}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`;
 
     // 1. Serve from MongoDB binary storage (reliable on ephemeral hosts like Render)
     if (dbConnected) {
       const storedFile = await ResumeFile.findOne({ type });
       if (storedFile?.data) {
         res.setHeader('Content-Type', storedFile.contentType || 'application/pdf');
+        res.setHeader('Content-Length', storedFile.data.length);
         res.setHeader('Content-Disposition', disposition);
         return res.send(storedFile.data);
       }
@@ -321,6 +323,10 @@ const downloadResume = async (req, res) => {
       });
     }
 
+    const contentLength = upstream.headers.get('content-length');
+    if (contentLength) {
+      res.setHeader('Content-Length', contentLength);
+    }
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', disposition);
     return Readable.fromWeb(upstream.body).pipe(res);

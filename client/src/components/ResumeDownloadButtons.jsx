@@ -1,5 +1,5 @@
-import React from 'react';
-import { FileDown } from 'lucide-react';
+import React, { useState } from 'react';
+import { FileDown, Loader2 } from 'lucide-react';
 import { personalInfo } from '../data/portfolioData';
 import { settingsAPI } from '../services/api';
 
@@ -7,6 +7,7 @@ const RESUME_OPTIONS = [
   {
     key: 'frontend',
     label: 'Frontend Resume',
+    defaultFileName: 'Lokesh_Kumar_Rathore_Frontend_Resume.pdf',
     iconClass: 'text-accent-sky',
     heroClass:
       'bg-gradient-to-r from-sky-500/20 via-blue-500/15 to-cyan-500/20 hover:from-sky-500/30 hover:to-cyan-500/30 text-white border border-accent-sky/50 hover:border-accent-sky shadow-glow-cyan',
@@ -16,6 +17,7 @@ const RESUME_OPTIONS = [
   {
     key: 'fullstack',
     label: 'Full Stack Resume',
+    defaultFileName: 'Lokesh_Kumar_Rathore_FullStack_Resume.pdf',
     iconClass: 'text-accent-purple',
     heroClass:
       'bg-gradient-to-r from-violet-500/20 via-purple-500/15 to-indigo-500/20 hover:from-violet-500/30 hover:to-indigo-500/30 text-white border border-accent-violet/50 hover:border-accent-purple shadow-glow-violet',
@@ -24,33 +26,92 @@ const RESUME_OPTIONS = [
   },
 ];
 
+const isInAppWebView = () => {
+  if (typeof navigator === 'undefined') return false;
+  return /Instagram|FBAN|FBAV|WhatsApp|LinkedInApp|Line|\bwv\b/i.test(navigator.userAgent);
+};
+
 /**
  * Renders either the uploaded Frontend / Full Stack resume download buttons
  * or falls back to the static default resume button when none are uploaded.
  */
 export const ResumeDownloadButtons = ({ resumes, variant = 'hero' }) => {
+  const [downloadingKey, setDownloadingKey] = useState(null);
   const isHero = variant === 'hero';
   const availableOptions = RESUME_OPTIONS.filter((opt) => Boolean(resumes?.[opt.key]?.url));
 
   const baseClass = isHero
-    ? 'px-5 py-3 rounded-xl font-medium text-sm flex items-center justify-center gap-2 transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] w-full sm:w-auto shadow-sm'
-    : 'px-5 py-2.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2 transition-all';
+    ? 'px-5 py-3 rounded-xl font-medium text-sm flex items-center justify-center gap-2 transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] w-full sm:w-auto shadow-sm cursor-pointer'
+    : 'px-5 py-2.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2 transition-all cursor-pointer';
+
+  const handleDownload = async (opt) => {
+    if (downloadingKey) return;
+
+    const downloadUrl = settingsAPI.getResumeDownloadUrl(opt.key);
+    const previewUrl = settingsAPI.getResumePreviewUrl(opt.key);
+    const fileName = resumes?.[opt.key]?.originalName || opt.defaultFileName;
+
+    // In-app WebViews (WhatsApp, LinkedIn, Instagram) often ignore blob/attachment downloads; open inline PDF viewer instead
+    if (isInAppWebView()) {
+      const opened = window.open(previewUrl, '_blank', 'noopener,noreferrer');
+      if (!opened) window.location.assign(previewUrl);
+      return;
+    }
+
+    try {
+      setDownloadingKey(opt.key);
+      const response = await fetch(downloadUrl);
+      if (!response.ok) {
+        throw new Error('Failed to fetch resume');
+      }
+
+      const blob = new Blob([await response.blob()], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = fileName;
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+    } catch {
+      const opened = window.open(previewUrl, '_blank', 'noopener,noreferrer');
+      if (!opened) {
+        window.location.assign(downloadUrl);
+      }
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
 
   if (availableOptions.length > 0) {
     return (
       <>
-        {availableOptions.map((opt) => (
-          <a
-            key={opt.key}
-            href={settingsAPI.getResumeDownloadUrl(opt.key)}
-            download
-            id={`${variant}-btn-resume-${opt.key}`}
-            className={`${baseClass} ${isHero ? opt.heroClass : opt.aboutClass}`}
-          >
-            <FileDown className={`w-4 h-4 ${isHero ? opt.iconClass : 'text-white'}`} />
-            <span className="font-semibold tracking-wide">{opt.label}</span>
-          </a>
-        ))}
+        {availableOptions.map((opt) => {
+          const isBusy = downloadingKey === opt.key;
+          return (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={() => handleDownload(opt)}
+              disabled={Boolean(downloadingKey)}
+              id={`${variant}-btn-resume-${opt.key}`}
+              className={`${baseClass} ${isHero ? opt.heroClass : opt.aboutClass} ${isBusy ? 'opacity-80' : ''}`}
+            >
+              {isBusy ? (
+                <Loader2 className={`w-4 h-4 animate-spin ${isHero ? opt.iconClass : 'text-white'}`} />
+              ) : (
+                <FileDown className={`w-4 h-4 ${isHero ? opt.iconClass : 'text-white'}`} />
+              )}
+              <span className="font-semibold tracking-wide">
+                {isBusy ? 'Downloading...' : opt.label}
+              </span>
+            </button>
+          );
+        })}
       </>
     );
   }
