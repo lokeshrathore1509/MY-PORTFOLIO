@@ -1,6 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, FileDown, Loader2, AlertCircle } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  FileDown,
+  Loader2,
+  AlertCircle,
+  Share2,
+  Info,
+} from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { settingsAPI } from '../services/api';
@@ -18,27 +27,39 @@ const RESUME_META = {
   },
 };
 
+const isInAppWebView = () => {
+  if (typeof navigator === 'undefined') return false;
+  const uaMatches =
+    /Instagram|FBAN|FBAV|FB_IAB|WhatsApp|LinkedIn|Line|Snapchat|Twitter|MicroMessenger|\bwv\b/i.test(
+      navigator.userAgent
+    );
+  const referrerMatches =
+    typeof document !== 'undefined' &&
+    /linkedin\.com|lnkd\.in|instagram\.com|facebook\.com|l\.facebook\.com|lm\.facebook\.com|t\.co/i.test(
+      document.referrer || ''
+    );
+  return uaMatches || referrerMatches;
+};
+
 export const ResumeViewer = () => {
   const { type } = useParams();
   const meta = RESUME_META[type];
   const containerRef = useRef(null);
+  const pdfBlobRef = useRef(null);
 
   const [status, setStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
   const [errorMsg, setErrorMsg] = useState('');
   const [fileName, setFileName] = useState(meta?.defaultFileName || 'Resume.pdf');
   const [pageCount, setPageCount] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [inAppNotice, setInAppNotice] = useState(false);
 
+  const inApp = isInAppWebView();
   const downloadUrl = meta ? settingsAPI.getResumeDownloadUrl(type) : '';
-  const previewUrl = meta ? settingsAPI.getResumePreviewUrl(type) : '';
-  const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
-
-  const externalBrowserUrl =
-    isAndroid && typeof window !== 'undefined' && downloadUrl
-      ? (() => {
-          const absoluteUrl = new URL(downloadUrl, window.location.origin);
-          return `intent://${absoluteUrl.host}${absoluteUrl.pathname}${absoluteUrl.search}#Intent;scheme=${absoluteUrl.protocol.replace(':', '')};end`;
-        })()
-      : previewUrl;
+  const absoluteDownloadUrl =
+    typeof window !== 'undefined' && downloadUrl
+      ? new URL(downloadUrl, window.location.origin).href
+      : downloadUrl;
 
   useEffect(() => {
     if (!meta) return;
@@ -48,6 +69,7 @@ export const ResumeViewer = () => {
     const loadAndRenderPdf = async () => {
       try {
         setErrorMsg('');
+        pdfBlobRef.current = null;
 
         const settingsRes = await settingsAPI.get().catch(() => null);
         const savedName = settingsRes?.data?.resumes?.[type]?.originalName;
@@ -61,6 +83,10 @@ export const ResumeViewer = () => {
         }
 
         const buffer = await response.arrayBuffer();
+        if (!cancelled) {
+          pdfBlobRef.current = new Blob([buffer], { type: 'application/pdf' });
+        }
+
         const pdfDoc = await pdfjsLib.getDocument({ data: buffer }).promise;
         if (cancelled) return;
 
@@ -109,6 +135,48 @@ export const ResumeViewer = () => {
     };
   }, [type, meta, downloadUrl]);
 
+  const copyDownloadLink = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(absoluteDownloadUrl);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 3000);
+      }
+    } catch {
+      // Ignore clipboard errors in restricted WebViews
+    }
+  };
+
+  const handleShareOrSave = async () => {
+    try {
+      if (pdfBlobRef.current && typeof File !== 'undefined' && navigator.share) {
+        const file = new File([pdfBlobRef.current], fileName, { type: 'application/pdf' });
+        if (navigator.canShare?.({ files: [file] })) {
+          await navigator.share({ files: [file], title: meta?.label || 'Resume' });
+          return true;
+        }
+      }
+      if (navigator.share) {
+        await navigator.share({ title: meta?.label || 'Resume', url: absoluteDownloadUrl });
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  };
+
+  const handleDownloadClick = async (e) => {
+    if (!inApp) return;
+
+    e.preventDefault();
+    const shared = await handleShareOrSave();
+    if (!shared) {
+      await copyDownloadLink();
+      setInAppNotice(true);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-dark-950 text-slate-100 flex flex-col">
       <header className="glass-nav border-b border-white/10 sticky top-0 z-30 px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -134,19 +202,39 @@ export const ResumeViewer = () => {
 
         {meta && (
           <div className="flex items-center gap-2">
-            <a
-              href={externalBrowserUrl}
-              target={isAndroid ? undefined : '_blank'}
-              rel={isAndroid ? undefined : 'noopener noreferrer'}
-              className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-medium flex items-center gap-1.5 border border-white/10"
+            <button
+              type="button"
+              onClick={copyDownloadLink}
+              className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-medium flex items-center gap-1.5 border border-white/10 cursor-pointer"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-accent-sky" />
-              <span>{isAndroid ? 'Open in Browser' : 'Open PDF'}</span>
-            </a>
+              {copied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-accent-sky" />
+                  <span>Copy Link</span>
+                </>
+              )}
+            </button>
+
+            {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+              <button
+                type="button"
+                onClick={handleShareOrSave}
+                className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-medium flex items-center gap-1.5 border border-white/10 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5 text-accent-sky" />
+                <span>Save / Share</span>
+              </button>
+            )}
 
             <a
               href={downloadUrl}
               download={fileName}
+              onClick={handleDownloadClick}
               className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-accent-blue to-accent-violet text-white text-xs font-semibold flex items-center gap-1.5 shadow-glow-blue"
             >
               <FileDown className="w-3.5 h-3.5" />
@@ -155,6 +243,17 @@ export const ResumeViewer = () => {
           </div>
         )}
       </header>
+
+      {inApp && (inAppNotice || status === 'ready') && (
+        <div className="bg-sky-500/10 border-b border-sky-500/20 px-4 py-2.5 text-xs text-sky-200 flex items-center justify-center gap-2 text-center">
+          <Info className="w-4 h-4 text-accent-sky flex-shrink-0" />
+          <span>
+            {inAppNotice
+              ? 'In-app browser blocks direct downloads. Tap top-right ⋮ → "Open in Browser" (Chrome/Safari) to save the PDF.'
+              : 'Viewing inside app browser — tap ⋮ (top right) → "Open in Browser" if you want to save the PDF to your phone.'}
+          </span>
+        </div>
+      )}
 
       <main className="flex-1 px-3 py-6 flex flex-col items-center">
         {!meta ? (
@@ -175,13 +274,14 @@ export const ResumeViewer = () => {
               <div className="max-w-md w-full glass-card p-6 rounded-2xl border border-rose-500/30 text-center space-y-4 my-10">
                 <AlertCircle className="w-10 h-10 text-rose-400 mx-auto" />
                 <p className="text-sm text-slate-200">{errorMsg}</p>
-                <a
-                  href={externalBrowserUrl}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-accent-blue text-white text-xs font-semibold"
+                <button
+                  type="button"
+                  onClick={copyDownloadLink}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-accent-blue text-white text-xs font-semibold cursor-pointer"
                 >
-                  <ExternalLink className="w-4 h-4" />
-                  <span>Open in External Browser</span>
-                </a>
+                  <Copy className="w-4 h-4" />
+                  <span>Copy Download Link</span>
+                </button>
               </div>
             )}
 
