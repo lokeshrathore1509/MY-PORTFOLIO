@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { Readable } = require('stream');
 const Setting = require('../models/Setting');
+const ResumeFile = require('../models/ResumeFile');
 const { getIsConnected } = require('../config/db');
 const { cloudinary, isCloudinaryConfigured } = require('../config/cloudinary');
 const { defaultSettings } = require('../seed/initialSeedData');
@@ -131,40 +132,39 @@ const uploadResume = async (req, res) => {
   }
 
   try {
-    let url = `/uploads/resumes/${req.file.filename}`;
-    let publicId = null;
-
-    if (isCloudinaryConfigured) {
-      try {
-        const result = await cloudinary.uploader.upload(req.file.path, {
-          folder: 'portfolio_resumes',
-          resource_type: 'raw',
-          use_filename: true,
-          unique_filename: true,
-        });
-        if (fs.existsSync(req.file.path)) {
-          fs.unlinkSync(req.file.path);
-        }
-        url = result.secure_url;
-        publicId = result.public_id;
-      } catch (uploadError) {
-        console.error('Cloudinary resume upload error:', uploadError);
-      }
-    }
-
-    const nextSlot = {
-      url,
-      publicId,
-      originalName: req.file.originalname || meta.defaultDownloadName,
-      updatedAt: new Date(),
-    };
+    const originalName = req.file.originalname || meta.defaultDownloadName;
+    const now = new Date();
 
     if (getIsConnected()) {
+      const fileBuffer = await fs.promises.readFile(req.file.path);
+
+      await ResumeFile.findOneAndUpdate(
+        { type },
+        {
+          type,
+          data: fileBuffer,
+          contentType: req.file.mimetype || 'application/pdf',
+          originalName,
+          size: fileBuffer.length,
+          updatedAt: now,
+        },
+        { upsert: true, new: true }
+      );
+
+      if (fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+
       const setting = await getOrCreateSetting();
       await removeStoredResumeAsset(setting.resumes?.[type]);
-      setting.resumes[type] = nextSlot;
+      setting.resumes[type] = {
+        url: `/api/settings/resume/${type}/download`,
+        publicId: null,
+        originalName,
+        updatedAt: now,
+      };
       setting.markModified('resumes');
-      setting.updatedAt = new Date();
+      setting.updatedAt = now;
       await setting.save();
       return res.status(200).json({
         success: true,
@@ -173,9 +173,16 @@ const uploadResume = async (req, res) => {
       });
     }
 
+    const nextSlot = {
+      url: `/uploads/resumes/${req.file.filename}`,
+      publicId: null,
+      originalName,
+      updatedAt: now,
+    };
+
     await removeStoredResumeAsset(memorySettings.resumes?.[type]);
     memorySettings.resumes[type] = nextSlot;
-    memorySettings.updatedAt = new Date();
+    memorySettings.updatedAt = now;
     return res.status(200).json({
       success: true,
       message: `${meta.label} uploaded successfully.`,
@@ -207,6 +214,7 @@ const deleteResume = async (req, res) => {
     if (getIsConnected()) {
       const setting = await getOrCreateSetting();
       await removeStoredResumeAsset(setting.resumes?.[type]);
+      await ResumeFile.deleteOne({ type });
       setting.resumes[type] = emptyResumeSlot();
       setting.markModified('resumes');
       setting.updatedAt = new Date();
@@ -232,7 +240,7 @@ const deleteResume = async (req, res) => {
 };
 
 // @route   GET /api/settings/resume/:type/download
-// @desc    Download Frontend / Full Stack resume as PDF attachment
+// @desc    Download (or inline preview with ?inline=1) Frontend / Full Stack resume PDF
 // @access  Public
 const downloadResume = async (req, res) => {
   const { type } = req.params;
@@ -246,7 +254,8 @@ const downloadResume = async (req, res) => {
   }
 
   try {
-    const setting = getIsConnected() ? await getOrCreateSetting() : memorySettings;
+    const dbConnected = getIsConnected();
+    const setting = dbConnected ? await getOrCreateSetting() : memorySettings;
     const slot = setting?.resumes?.[type];
 
     if (!slot?.url) {
@@ -257,7 +266,20 @@ const downloadResume = async (req, res) => {
     }
 
     const downloadName = (slot.originalName || meta.defaultDownloadName).replace(/["\r\n]/g, '');
+    const isInline = req.query.inline === '1' || req.query.inline === 'true';
+    const disposition = `${isInline ? 'inline' : 'attachment'}; filename="${downloadName}"`;
 
+    // 1. Serve from MongoDB binary storage (reliable on ephemeral hosts like Render)
+    if (dbConnected) {
+      const storedFile = await ResumeFile.findOne({ type });
+      if (storedFile?.data) {
+        res.setHeader('Content-Type', storedFile.contentType || 'application/pdf');
+        res.setHeader('Content-Disposition', disposition);
+        return res.send(storedFile.data);
+      }
+    }
+
+    // 2. Serve from local /uploads directory if present
     if (slot.url.startsWith('/uploads/')) {
       const uploadsRoot = path.resolve(__dirname, '../uploads');
       const localPath = path.resolve(__dirname, '..', slot.url.replace(/^\/+/, ''));
@@ -267,11 +289,31 @@ const downloadResume = async (req, res) => {
           message: 'Resume file not found on server.',
         });
       }
+      if (isInline) {
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', disposition);
+        return res.sendFile(localPath);
+      }
       return res.download(localPath, downloadName);
     }
 
-    // Stream remote (e.g. Cloudinary) PDF with attachment headers so cross-origin download works cleanly
-    const upstream = await fetch(slot.url);
+    if (!/^https?:\/\//i.test(slot.url)) {
+      return res.status(404).json({
+        success: false,
+        message: 'Resume file not found on server.',
+      });
+    }
+
+    // 3. Stream remote (e.g. legacy Cloudinary) PDF, falling back to signed private_download_url if public PDF delivery is blocked
+    let upstream = await fetch(slot.url);
+    if (!upstream.ok && slot.publicId && isCloudinaryConfigured) {
+      const signedUrl = cloudinary.utils.private_download_url(slot.publicId, '', {
+        resource_type: 'raw',
+        type: 'upload',
+      });
+      upstream = await fetch(signedUrl);
+    }
+
     if (!upstream.ok || !upstream.body) {
       return res.status(502).json({
         success: false,
@@ -280,7 +322,7 @@ const downloadResume = async (req, res) => {
     }
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+    res.setHeader('Content-Disposition', disposition);
     return Readable.fromWeb(upstream.body).pipe(res);
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });

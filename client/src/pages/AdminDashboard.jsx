@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { Github } from '../components/Icons';
 import { useAuth } from '../context/AuthContext';
-import { projectsAPI, contactAPI, settingsAPI, resolveAssetUrl } from '../services/api';
+import { projectsAPI, contactAPI, settingsAPI } from '../services/api';
 import ProjectModal from '../components/ProjectModal';
 
 const RESUME_SLOTS = [
@@ -837,7 +837,7 @@ export const AdminDashboard = () => {
                       {isUploaded && (
                         <>
                           <a
-                            href={resolveAssetUrl(current.url)}
+                            href={settingsAPI.getResumePreviewUrl(slot.type)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-medium flex items-center gap-1.5 border border-white/10"

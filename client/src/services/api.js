@@ -25,7 +25,7 @@ export const getBackendOrigin = () => API_BASE_URL.replace(/\/api\/?$/, '');
 export const resolveAssetUrl = (pathOrUrl) => {
   if (!pathOrUrl) return '';
   if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
-  if (pathOrUrl.startsWith('/uploads/')) {
+  if (pathOrUrl.startsWith('/uploads/') || pathOrUrl.startsWith('/api/')) {
     return `${getBackendOrigin()}${pathOrUrl}`;
   }
   return pathOrUrl;
@@ -158,6 +158,7 @@ export const settingsAPI = {
     return res.data;
   },
   getResumeDownloadUrl: (type) => `${API_BASE_URL}/settings/resume/${type}/download`,
+  getResumePreviewUrl: (type) => `${API_BASE_URL}/settings/resume/${type}/download?inline=1`,
 };
 
 export default api;
