@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/resume-proxy/:type/download",
+      "destination": "https://my-portfolio-bnvb.onrender.com/api/settings/resume/:type/download"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

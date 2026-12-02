@@ -136,6 +136,9 @@ export const contactAPI = {
   },
 };
 
+const isVercelHost = () =>
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app');
+
 export const settingsAPI = {
   get: async () => {
     const res = await api.get('/settings');
@@ -157,8 +160,14 @@ export const settingsAPI = {
     const res = await api.delete(`/settings/resume/${type}`);
     return res.data;
   },
-  getResumeDownloadUrl: (type) => `${API_BASE_URL}/settings/resume/${type}/download`,
-  getResumePreviewUrl: (type) => `${API_BASE_URL}/settings/resume/${type}/download?inline=1`,
+  getResumeDownloadUrl: (type) =>
+    isVercelHost()
+      ? `/resume-proxy/${type}/download`
+      : `${API_BASE_URL}/settings/resume/${type}/download`,
+  getResumePreviewUrl: (type) =>
+    isVercelHost()
+      ? `/resume-proxy/${type}/download?inline=1`
+      : `${API_BASE_URL}/settings/resume/${type}/download?inline=1`,
 };
 
 export default api;
